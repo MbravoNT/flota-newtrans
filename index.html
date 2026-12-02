@@ -1098,6 +1098,7 @@
       <div class="toolbar">
         <input type="text" id="rampla-q" placeholder="Buscar patente…" oninput="renderRampla()" />
         <button class="btn btn-ghost" onclick="loadRampla()">↺ Actualizar</button>
+        <button class="btn btn-ghost" onclick="exportarRamplaExcel()">⬇ Excel</button>
       </div>
       <div class="table-wrap">
         <table><thead><tr><th>Patente</th><th>Marca · Año</th><th>Motor</th><th>Equipo de clima</th><th>GPS</th><th>Observación</th><th>Última actualización</th><th></th></tr></thead>
@@ -2362,9 +2363,31 @@ function ramplaBadge(e) {
   return `<span class="badge ${c}">${e === 'Con falla' ? '🔴 ' : e === 'Operativo' ? '🟢 ' : ''}${e}</span>`;
 }
 
-function renderRampla() {
+function ramplasFiltradas() {
   const q = document.getElementById('rampla-q').value.trim().toUpperCase();
-  const lista = allRamplas.filter(r => !q || r.patente.includes(q));
+  return allRamplas.filter(r => !q || r.patente.includes(q));
+}
+
+async function exportarRamplaExcel() {
+  try {
+    const lista = ramplasFiltradas();
+    if (!lista.length) { toast('No hay ramplas con ese filtro', 'error'); return; }
+    if (typeof XLSX === 'undefined') await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const rows = lista.map(r => ({
+      'Patente': r.patente, 'Marca': r.marca || '', 'Año': r.anio ?? '',
+      'Motor': r.motor || 'Sin registrar', 'Equipo de clima': r.clima || 'Sin registrar', 'GPS': r.gps || 'Sin registrar',
+      'Observación': r.obs || '',
+      'Última actualización': r.fecha ? fmtDateHora(r.fecha) : '', 'Actualizó': r.usuario || '' }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [10, 16, 8, 14, 16, 14, 50, 20, 28].map(wch => ({ wch }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Rampla');
+    XLSX.writeFile(wb, `NTFleet_Rampla_${hoyISO()}.xlsx`);
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+function renderRampla() {
+  const lista = ramplasFiltradas();
   document.getElementById('tbody-rampla').innerHTML = lista.length ? lista.map(r => {
     const falla = RAMPLA_CAMPOS.some(c => r[c] === 'Con falla');
     return `<tr style="${falla ? 'background:rgba(239,68,68,0.07);border-left:3px solid var(--red)' : ''}">

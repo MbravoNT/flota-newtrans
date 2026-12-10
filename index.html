@@ -494,6 +494,7 @@
   <button class="nav-btn" onclick="showTab('ciudades')">📍 Ciudades</button>
   <button class="nav-btn" onclick="showTab('climatizacion');renderClima();loadRevisiones()">❄️ Climatización</button>
   <button class="nav-btn" onclick="showTab('odometros')">⛽ Odómetros</button>
+  <button class="nav-btn" id="nav-guardia" style="display:none" onclick="showTab('guardia');initGuardia()">🛡️ Guardia</button>
   <button class="nav-btn" id="nav-taller" onclick="showTab('taller')">🔩 Taller</button>
   <button class="nav-btn" onclick="showTab('documentos')">📄 Documentos</button>
   <button class="nav-btn" id="nav-bitacora" onclick="showTab('bitacora')">🕒 Bitácora</button>
@@ -807,6 +808,36 @@
       </div>
     </div>
 
+  </div>
+
+  <!-- ═══════════════ TAB: GUARDIA (Salida de camiones) ═══════════════ -->
+  <div id="tab-guardia" class="tab">
+    <div class="page-title">
+      Guardia · Salida de camiones
+      <span class="sub">Reemplaza la planilla SALIDA y actualiza el odómetro</span>
+    </div>
+    <div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+      <div class="stat-card"><div class="stat-label">Salidas en el período</div><div class="stat-value" id="gs-k-total">—</div></div>
+      <div class="stat-card"><div class="stat-label">Odómetro por revisar</div><div class="stat-value" id="gs-k-rev" style="color:var(--orange)">—</div></div>
+    </div>
+    <div class="toolbar">
+      <input class="search-input" id="gs-search" type="text" placeholder="Buscar patente, conductor, destino…" oninput="renderGuardiaSalidas()" />
+      <input class="search-input" id="gs-desde" type="date" style="max-width:160px" onchange="loadGuardiaSalidas()" title="Desde" />
+      <input class="search-input" id="gs-hasta" type="date" style="max-width:160px" onchange="loadGuardiaSalidas()" title="Hasta" />
+      <select class="filter-sel" id="gs-filtro" onchange="renderGuardiaSalidas()">
+        <option value="">Todos los odómetros</option>
+        <option value="Por revisar">Por revisar</option>
+      </select>
+      <button class="btn btn-ghost" onclick="loadGuardiaSalidas()">↺ Actualizar</button>
+      <button class="btn btn-ghost" onclick="exportarGuardiaSalidasExcel()">⬇ Excel</button>
+      <button class="btn btn-primary" onclick="openGuardiaSalida()">+ Nueva salida</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Fecha</th><th>Hora</th><th>Patente</th><th>Conductor</th><th>Destino</th><th>Odómetro</th><th>Estado km</th><th>Petróleo</th><th>Carro</th><th>Sellos</th><th>Candados</th><th>Registró</th><th></th></tr></thead>
+        <tbody id="tbody-gsalidas"></tbody>
+      </table>
+    </div>
   </div>
 
   <!-- ═══════════════ TAB: DOCUMENTOS ═══════════════ -->
@@ -1399,6 +1430,66 @@
 </div>
 
 <!-- ═══ MODAL CLIMATIZACIÓN ═══ -->
+<div class="modal-overlay" id="modal-gs">
+  <div class="modal" style="width:760px">
+    <h3>🚪 Nueva salida</h3>
+    <div class="form-grid">
+      <div class="form-group"><label>Fecha *</label><input type="date" id="gs-fecha" /></div>
+      <div class="form-group"><label>Hora</label><input type="time" id="gs-hora" /></div>
+      <div class="form-group"><label>Patente *</label>
+        <input type="text" id="gs-patente" list="dl-gs-patentes" autocomplete="off" style="text-transform:uppercase" placeholder="RTWH-60" oninput="gsInfo()" />
+        <datalist id="dl-gs-patentes"></datalist></div>
+      <div class="form-group"><label>Conductor</label>
+        <input type="text" id="gs-conductor" list="dl-gs-conductores" autocomplete="off" style="text-transform:uppercase" placeholder="R. GAMONAL" />
+        <datalist id="dl-gs-conductores"></datalist></div>
+      <div class="form-group full" id="gs-pat-info" style="font-size:12px;color:var(--muted)"></div>
+      <div class="form-group full"><label>Destino (hasta 3)</label>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+          <input type="text" id="gs-dest1" style="text-transform:uppercase" placeholder="CCP" />
+          <input type="text" id="gs-dest2" style="text-transform:uppercase" />
+          <input type="text" id="gs-dest3" style="text-transform:uppercase" />
+        </div></div>
+      <div class="form-group"><label id="gs-odo-label">Odómetro</label>
+        <input type="number" id="gs-odo" min="0" step="1" inputmode="numeric" oninput="gsInfo()" /></div>
+      <div class="form-group"><label>Petróleo</label>
+        <input type="text" id="gs-petroleo" list="dl-gs-petroleo" autocomplete="off" style="text-transform:uppercase" placeholder="FULL" />
+        <datalist id="dl-gs-petroleo"><option value="FULL"></option><option value="3/4"></option><option value="1/2"></option><option value="1/4"></option></datalist></div>
+      <div class="form-group full" id="gs-odo-info" style="font-size:12px;color:var(--muted)"></div>
+      <div class="form-group"><label>Carro / rampla</label>
+        <input type="text" id="gs-carro" list="dl-gs-carros" autocomplete="off" style="text-transform:uppercase" placeholder="PWVB-28" />
+        <datalist id="dl-gs-carros"></datalist></div>
+      <div class="form-group"><label>Sello camión</label><input type="text" id="gs-sello-cam" /></div>
+      <div class="form-group"><label>Sello carro / rampla</label><input type="text" id="gs-sello-car" /></div>
+      <div class="form-group"></div>
+      <div class="form-group full"><label>Cód. / candado (hasta 4)</label>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+          <input type="text" id="gs-cand1" /><input type="text" id="gs-cand2" /><input type="text" id="gs-cand3" /><input type="text" id="gs-cand4" />
+        </div></div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modal-gs')">Cancelar</button>
+      <button class="btn btn-primary" id="gs-btn" onclick="saveGuardiaSalida()">Guardar salida</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-gs-corr">
+  <div class="modal">
+    <h3>✏️ Corregir odómetro · <span id="gsc-patente"></span></h3>
+    <div class="form-grid">
+      <div class="form-group full" id="gsc-info" style="font-size:12px;color:var(--muted)"></div>
+      <div class="form-group full"><label>Odómetro correcto *</label>
+        <input type="number" id="gsc-km" min="0" step="1" inputmode="numeric" /></div>
+      <div class="form-group full"><label>Motivo *</label>
+        <textarea id="gsc-motivo" placeholder="Ej.: guardia omitió el 1 inicial"></textarea></div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modal-gs-corr')">Cancelar</button>
+      <button class="btn btn-primary" id="gsc-btn" onclick="saveGuardiaCorreccion()">Guardar corrección</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-clima">
   <div class="modal">
     <h3>❄️ Climatización · <span id="clima-patente"></span></h3>
@@ -1767,6 +1858,9 @@ async function onLogin(user) {
       if (tabBit) tabBit.style.display = 'none';
     }
 
+    // Guardia: visible para Guardia, Administrador y Gestor
+    if (['Guardia','Administrador','Gestor'].includes(perfil.rol)) document.getElementById('nav-guardia').style.display = '';
+
     // Control de visibilidad de pestañas según rol
     if (perfil.rol === 'Operador') {
       // Operador: no ve Odómetros ni Taller (Averías está dentro de Taller)
@@ -1777,6 +1871,14 @@ async function onLogin(user) {
       });
       document.getElementById('tab-odometros').style.display = 'none';
       document.getElementById('tab-taller').style.display = 'none';
+    } else if (perfil.rol === 'Guardia') {
+      // Guardia: solo ve el módulo Guardia
+      document.querySelectorAll('.nav-btn').forEach(b => b.style.display = 'none');
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      const nav = document.getElementById('nav-guardia');
+      nav.style.display = ''; nav.classList.add('active');
+      document.getElementById('tab-guardia').classList.add('active');
+      initGuardia();
     } else if (perfil.rol === 'Mecánico') {
       // Mecánico: ve Vehículos, Mantención, Documentos (solo ver), Taller y Averías
       // Ocultar Ciudades y Odómetros
@@ -2888,6 +2990,176 @@ async function runUpdate() {
   prog.textContent = '';
   toast(`✓ ${ok} vehículos actualizados${err ? ' · ' + err + ' errores' : ''}`, ok ? 'success' : 'error');
   await loadVehiculos();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// GUARDIA · SALIDA DE CAMIONES (alimenta vehiculos.odometro vía RPC)
+// ═══════════════════════════════════════════════════════════════
+let allSalidasG = [], gsInit = false, gsCorrId = null;
+const normPat = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const patExport = t => { const n = normPat(t); return n.length === 6 ? n.slice(0, 4) + '-' + n.slice(4) : (t || ''); };
+const GS_BADGE = { 'Aplicado': 'badge-green', 'Por revisar': 'badge-orange', 'Corregido': 'badge-blue', 'Sin aplicar': 'badge-muted', 'Sin lectura': 'badge-muted' };
+const esAdminGestor = () => ['Administrador', 'Gestor'].includes(currentPerfil?.rol);
+const gsVeh = t => { const n = normPat(t); return n ? allVehiculos.find(v => normPat(v.patente) === n) : null; };
+
+function initGuardia() {
+  if (!gsInit) {
+    gsInit = true;
+    const ayer = new Date(); ayer.setDate(ayer.getDate() - 1);
+    document.getElementById('gs-desde').value = ayer.toLocaleDateString('en-CA');
+    document.getElementById('gs-hasta').value = hoyISO();
+  }
+  loadGuardiaSalidas();
+}
+
+async function loadGuardiaSalidas() {
+  const d1 = document.getElementById('gs-desde').value, d2 = document.getElementById('gs-hasta').value;
+  const { data, error } = await sb.from('guardia_salidas').select('*')
+    .gte('fecha', d1).lte('fecha', d2)
+    .order('fecha', { ascending: false }).order('creado_en', { ascending: false });
+  if (error) { toast(error.message, 'error'); return; }
+  allSalidasG = data || [];
+  renderGuardiaSalidas();
+}
+
+function gsFiltradas() {
+  const q = document.getElementById('gs-search').value.trim().toUpperCase();
+  const qn = normPat(q), f = document.getElementById('gs-filtro').value;
+  return allSalidasG.filter(r =>
+    (!f || r.odo_estado === f) &&
+    (!q || normPat(r.patente).includes(qn) || (r.conductor || '').toUpperCase().includes(q) ||
+     (r.destinos || []).join(' ').toUpperCase().includes(q)));
+}
+
+function renderGuardiaSalidas() {
+  const lista = gsFiltradas();
+  document.getElementById('gs-k-total').textContent = allSalidasG.length;
+  document.getElementById('gs-k-rev').textContent = allSalidasG.filter(r => r.odo_estado === 'Por revisar').length;
+  const puedeCorregir = esAdminGestor();
+  document.getElementById('tbody-gsalidas').innerHTML = lista.map(r => {
+    const final = r.odo_estado === 'Corregido' && r.odo_final != null && r.odo_final !== r.odometro
+      ? `<div style="font-size:11px;color:var(--muted)">→ ${fmtKm(r.odo_final)}</div>` : '';
+    const tip = [r.odo_motivo && 'Motivo: ' + r.odo_motivo, r.odo_resuelto_por && 'Por: ' + r.odo_resuelto_por,
+      r.odo_anterior != null && 'Km previo del vehículo: ' + Number(r.odo_anterior).toLocaleString('es-CL')].filter(Boolean).join(' · ');
+    return `<tr>
+      <td>${escHtml(fmtDate(r.fecha))}</td><td>${escHtml((r.hora || '').slice(0, 5))}</td>
+      <td><strong>${escHtml(r.patente)}</strong></td><td>${escHtml(r.conductor || '')}</td>
+      <td>${escHtml((r.destinos || []).join(' · '))}</td>
+      <td>${r.odometro != null ? fmtKm(r.odometro) : '—'}${final}</td>
+      <td><span class="badge ${GS_BADGE[r.odo_estado] || 'badge-muted'}" title="${escHtml(tip)}">${escHtml(r.odo_estado)}</span></td>
+      <td>${escHtml(r.petroleo || '')}</td><td>${escHtml(r.carro || '')}</td>
+      <td>${escHtml([r.sello_camion, r.sello_carro].filter(Boolean).join(' / '))}</td>
+      <td>${escHtml((r.candados || []).filter(Boolean).join(', '))}</td>
+      <td style="font-size:12px;color:var(--muted)">${escHtml(r.usuario || '')}</td>
+      <td>${puedeCorregir && r.odometro != null ? `<button class="btn btn-ghost" onclick="openGuardiaCorreccion(${r.id})">✏️ Corregir km</button>` : ''}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="13" class="empty-state">Sin salidas en el período</td></tr>';
+}
+
+function openGuardiaSalida() {
+  ['patente','conductor','dest1','dest2','dest3','odo','petroleo','carro','sello-cam','sello-car','cand1','cand2','cand3','cand4']
+    .forEach(f => document.getElementById('gs-' + f).value = '');
+  document.getElementById('gs-fecha').value = hoyISO();
+  document.getElementById('gs-hora').value = new Date().toTimeString().slice(0, 5);
+  document.getElementById('dl-gs-patentes').innerHTML = allVehiculos.filter(v => v.estado !== 'Inactivo')
+    .map(v => `<option value="${escHtml(normPat(v.patente))}" label="${escHtml(v.patente + ' · ' + (v.tipo || '') + ' · ' + (v.ciudad || ''))}"></option>`).join('');
+  document.getElementById('dl-gs-carros').innerHTML = (allRamplas || [])
+    .map(r => `<option value="${escHtml(normPat(r.patente))}" label="${escHtml(r.patente)}"></option>`).join('');
+  document.getElementById('dl-gs-conductores').innerHTML = [...new Set(allSalidasG.map(r => r.conductor).filter(Boolean))]
+    .map(c => `<option value="${escHtml(c)}"></option>`).join('');
+  gsInfo();
+  document.getElementById('modal-gs').classList.add('open');
+}
+
+// Muestra el vehículo detectado y avisa si el km es menor al registrado
+function gsInfo() {
+  const v = gsVeh(document.getElementById('gs-patente').value);
+  const pat = document.getElementById('gs-patente').value.trim();
+  const km = document.getElementById('gs-odo').value;
+  document.getElementById('gs-odo-label').textContent = v ? 'Odómetro *' : 'Odómetro';
+  document.getElementById('gs-pat-info').textContent = v
+    ? [v.patente, v.tipo, v.marca, v.modelo, v.ciudad].filter(Boolean).join(' · ') + ' · Km registrado: ' + fmtKm(v.odometro)
+    : (pat ? 'Patente fuera de la flota: se registra la salida sin actualizar odómetro.' : '');
+  let msg = '';
+  if (v && km !== '') {
+    msg = Number(km) < (v.odometro || 0)
+      ? `⚠ Menor al registrado (${fmtKm(v.odometro)}): la salida se guarda como "Por revisar" y el odómetro del vehículo no cambia.`
+      : 'Se actualizará el odómetro del vehículo.';
+  }
+  const el = document.getElementById('gs-odo-info');
+  el.textContent = msg; el.style.color = msg.startsWith('⚠') ? 'var(--orange)' : 'var(--muted)';
+}
+
+async function saveGuardiaSalida() {
+  const g = id => document.getElementById(id).value.trim();
+  const v = gsVeh(g('gs-patente'));
+  if (!g('gs-fecha') || !g('gs-patente')) { toast('Ingresa fecha y patente', 'error'); return; }
+  if (v && g('gs-odo') === '') { toast('Ingresa el odómetro del tablero', 'error'); return; }
+  const up = id => g(id).toUpperCase();
+  const btn = document.getElementById('gs-btn'); btn.disabled = true;
+  const { data, error } = await sb.rpc('guardia_registrar_salida', {
+    p_fecha: g('gs-fecha'), p_hora: g('gs-hora') || null, p_patente: up('gs-patente'), p_conductor: up('gs-conductor'),
+    p_destinos: ['gs-dest1', 'gs-dest2', 'gs-dest3'].map(up).filter(Boolean),
+    p_odometro: g('gs-odo') === '' ? null : parseInt(g('gs-odo'), 10),
+    p_petroleo: up('gs-petroleo'), p_carro: up('gs-carro'), p_sello_camion: g('gs-sello-cam'), p_sello_carro: g('gs-sello-car'),
+    p_candados: ['gs-cand1', 'gs-cand2', 'gs-cand3', 'gs-cand4'].map(g).filter(Boolean) });
+  btn.disabled = false;
+  if (error) { toast(error.message, 'error'); return; }
+  closeModal('modal-gs');
+  toast(data === 'Por revisar' ? 'Salida guardada · odómetro menor al registrado: queda por revisar' : '✓ Salida guardada',
+        data === 'Por revisar' ? 'error' : 'success');
+  await loadGuardiaSalidas();
+  await loadVehiculos();
+}
+
+function openGuardiaCorreccion(id) {
+  const r = allSalidasG.find(x => x.id === id); if (!r) return;
+  const v = gsVeh(r.patente);
+  gsCorrId = id;
+  document.getElementById('gsc-patente').textContent = r.patente;
+  document.getElementById('gsc-info').textContent =
+    `${fmtDate(r.fecha)} ${(r.hora || '').slice(0, 5)} · Digitado: ${fmtKm(r.odometro)} · Estado: ${r.odo_estado}` +
+    (v ? ` · Km actual del vehículo: ${fmtKm(v.odometro)}` : '');
+  document.getElementById('gsc-km').value = r.odo_final ?? r.odometro ?? '';
+  document.getElementById('gsc-motivo').value = '';
+  document.getElementById('modal-gs-corr').classList.add('open');
+}
+
+async function saveGuardiaCorreccion() {
+  const km = parseInt(document.getElementById('gsc-km').value, 10);
+  const motivo = document.getElementById('gsc-motivo').value.trim();
+  if (isNaN(km) || !motivo) { toast('Indica el odómetro correcto y el motivo', 'error'); return; }
+  const btn = document.getElementById('gsc-btn'); btn.disabled = true;
+  const { data, error } = await sb.rpc('guardia_resolver_odometro', { p_id: gsCorrId, p_km: km, p_motivo: motivo });
+  btn.disabled = false;
+  if (error) { toast(error.message, 'error'); return; }
+  closeModal('modal-gs-corr');
+  toast(data ? '✓ Odómetro corregido y actualizado en el vehículo'
+             : 'Registro corregido · el vehículo ya tiene una lectura posterior y no se modificó', data ? 'success' : 'error');
+  await loadGuardiaSalidas();
+  await loadVehiculos();
+}
+
+// Exporta con el mismo formato de la planilla SALIDA (para enviar por correo)
+async function exportarGuardiaSalidasExcel() {
+  try {
+    const lista = gsFiltradas().slice().sort((a, b) => (a.creado_en || '').localeCompare(b.creado_en || ''));
+    if (!lista.length) { toast('No hay salidas en el período', 'error'); return; }
+    if (typeof XLSX === 'undefined') await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const aoa = [['FECHA', 'HORA', 'Patente', 'Conductor', 'Destino', '', '', 'ODOMETRO', 'PETROLEO', 'CARRO',
+                  'SELLO CAMION', 'SELLO CARRO/RAMPLA', 'COD/CANDADO', 'COD/CANDADO', 'COD/CANDADO', 'COD/CANDADO']];
+    lista.forEach(r => {
+      const d = r.destinos || [], c = r.candados || [];
+      aoa.push([fmtDate(r.fecha), (r.hora || '').slice(0, 5), patExport(r.patente), r.conductor || '',
+        d[0] || '', d[1] || '', d[2] || '', r.odo_final ?? r.odometro ?? '', r.petroleo || '', patExport(r.carro),
+        r.sello_camion || '', r.sello_carro || '', c[0] || '', c[1] || '', c[2] || '', c[3] || '']);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [11, 7, 11, 18, 8, 8, 8, 11, 10, 11, 13, 18, 12, 12, 12, 12].map(wch => ({ wch }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'SALIDA');
+    const d1 = document.getElementById('gs-desde').value, d2 = document.getElementById('gs-hasta').value;
+    XLSX.writeFile(wb, `NTFleet_Guardia_Salida_${d1 === d2 ? d1 : d1 + '_a_' + d2}.xlsx`);
+  } catch (e) { toast('No se pudo exportar: ' + e.message, 'error'); }
 }
 
 // ═══════════════════════════════════════════════════════════════

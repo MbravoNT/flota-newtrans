@@ -1445,9 +1445,9 @@
       <div class="form-group full" id="gs-pat-info" style="font-size:12px;color:var(--muted)"></div>
       <div class="form-group full"><label>Destino (hasta 3)</label>
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
-          <input type="text" id="gs-dest1" style="text-transform:uppercase" placeholder="CCP" />
-          <input type="text" id="gs-dest2" style="text-transform:uppercase" />
-          <input type="text" id="gs-dest3" style="text-transform:uppercase" />
+          <div><select id="gs-dest1" onchange="gsOtro('gs-dest1')"></select><input type="text" id="gs-dest1-otro" style="display:none;margin-top:6px;text-transform:uppercase" placeholder="Escribe el destino" /></div>
+          <div><select id="gs-dest2" onchange="gsOtro('gs-dest2')"></select><input type="text" id="gs-dest2-otro" style="display:none;margin-top:6px;text-transform:uppercase" placeholder="Escribe el destino" /></div>
+          <div><select id="gs-dest3" onchange="gsOtro('gs-dest3')"></select><input type="text" id="gs-dest3-otro" style="display:none;margin-top:6px;text-transform:uppercase" placeholder="Escribe el destino" /></div>
         </div></div>
       <div class="form-group"><label id="gs-odo-label">Odómetro</label>
         <input type="number" id="gs-odo" min="0" step="1" inputmode="numeric" oninput="gsInfo()" /></div>
@@ -1456,8 +1456,8 @@
         <datalist id="dl-gs-petroleo"><option value="FULL"></option><option value="3/4"></option><option value="1/2"></option><option value="1/4"></option></datalist></div>
       <div class="form-group full" id="gs-odo-info" style="font-size:12px;color:var(--muted)"></div>
       <div class="form-group"><label>Carro / rampla</label>
-        <input type="text" id="gs-carro" list="dl-gs-carros" autocomplete="off" style="text-transform:uppercase" placeholder="PWVB-28" />
-        <datalist id="dl-gs-carros"></datalist></div>
+        <select id="gs-carro" onchange="gsOtro('gs-carro')"></select>
+        <input type="text" id="gs-carro-otro" style="display:none;margin-top:6px;text-transform:uppercase" placeholder="Escribe la patente del carro" /></div>
       <div class="form-group"><label>Sello camión</label><input type="text" id="gs-sello-cam" /></div>
       <div class="form-group"><label>Sello carro / rampla</label><input type="text" id="gs-sello-car" /></div>
       <div class="form-group"></div>
@@ -3000,6 +3000,23 @@ const normPat = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const patExport = t => { const n = normPat(t); return n.length === 6 ? n.slice(0, 4) + '-' + n.slice(4) : (t || ''); };
 const GS_BADGE = { 'Aplicado': 'badge-green', 'Por revisar': 'badge-orange', 'Corregido': 'badge-blue', 'Sin aplicar': 'badge-muted', 'Sin lectura': 'badge-muted' };
 const esAdminGestor = () => ['Administrador', 'Gestor'].includes(currentPerfil?.rol);
+// Códigos de destino de la planilla SALIDA; los nuevos se suman solos desde los registros ya guardados
+const GS_DESTINOS = ['ANF', 'CCO', 'CCP', 'CJC', 'LSC', 'LSQ', 'PMC', 'QPE', 'RCG', 'YAI', 'ZAL', 'ZCA', 'ZCO'];
+function gsFillSel(id, vals, vacio) {
+  const sel = document.getElementById(id);
+  sel.innerHTML = `<option value="">${vacio}</option>` + vals.map(v => `<option value="${escHtml(v)}">${escHtml(v)}</option>`).join('') +
+    '<option value="__otro">Otro (escribir)…</option>';
+  sel.value = '';
+  const o = document.getElementById(id + '-otro'); o.value = ''; o.style.display = 'none';
+}
+function gsOtro(id) {
+  const o = document.getElementById(id + '-otro'), on = document.getElementById(id).value === '__otro';
+  o.style.display = on ? '' : 'none'; if (on) o.focus();
+}
+const gsVal = id => {
+  const v = document.getElementById(id).value;
+  return (v === '__otro' ? document.getElementById(id + '-otro').value : v).trim().toUpperCase();
+};
 const gsEnAlcance = v => ['SANTIAGO', 'OPERACIONES'].includes((v.ciudad || '').toUpperCase()) && v.estado !== 'Inactivo';
 const gsVeh = t => { const n = normPat(t); return n ? allVehiculos.find(v => normPat(v.patente) === n) : null; };
 
@@ -3057,15 +3074,17 @@ function renderGuardiaSalidas() {
   }).join('') || '<tr><td colspan="13" class="empty-state">Sin salidas en el período</td></tr>';
 }
 
-function openGuardiaSalida() {
-  ['patente','conductor','dest1','dest2','dest3','odo','petroleo','carro','sello-cam','sello-car','cand1','cand2','cand3','cand4']
+async function openGuardiaSalida() {
+  if (!allRamplas.length) await loadRampla();
+  ['patente','conductor','odo','petroleo','sello-cam','sello-car','cand1','cand2','cand3','cand4']
     .forEach(f => document.getElementById('gs-' + f).value = '');
+  const dests = [...new Set([...GS_DESTINOS, ...allSalidasG.flatMap(r => r.destinos || [])])].sort();
+  ['gs-dest1', 'gs-dest2', 'gs-dest3'].forEach(id => gsFillSel(id, dests, id === 'gs-dest1' ? 'Destino…' : '—'));
+  gsFillSel('gs-carro', (allRamplas || []).map(r => r.patente), 'Sin carro');
   document.getElementById('gs-fecha').value = hoyISO();
   document.getElementById('gs-hora').value = new Date().toTimeString().slice(0, 5);
   document.getElementById('dl-gs-patentes').innerHTML = allVehiculos.filter(gsEnAlcance)
     .map(v => `<option value="${escHtml(normPat(v.patente))}" label="${escHtml(v.patente + ' · ' + (v.tipo || '') + ' · ' + (v.ciudad || ''))}"></option>`).join('');
-  document.getElementById('dl-gs-carros').innerHTML = (allRamplas || [])
-    .map(r => `<option value="${escHtml(normPat(r.patente))}" label="${escHtml(r.patente)}"></option>`).join('');
   document.getElementById('dl-gs-conductores').innerHTML = [...new Set(allSalidasG.map(r => r.conductor).filter(Boolean))]
     .map(c => `<option value="${escHtml(c)}"></option>`).join('');
   gsInfo();
@@ -3101,9 +3120,9 @@ async function saveGuardiaSalida() {
   const btn = document.getElementById('gs-btn'); btn.disabled = true;
   const { data, error } = await sb.rpc('guardia_registrar_salida', {
     p_fecha: g('gs-fecha'), p_hora: g('gs-hora') || null, p_patente: up('gs-patente'), p_conductor: up('gs-conductor'),
-    p_destinos: ['gs-dest1', 'gs-dest2', 'gs-dest3'].map(up).filter(Boolean),
+    p_destinos: ['gs-dest1', 'gs-dest2', 'gs-dest3'].map(gsVal).filter(Boolean),
     p_odometro: g('gs-odo') === '' ? null : parseInt(g('gs-odo'), 10),
-    p_petroleo: up('gs-petroleo'), p_carro: up('gs-carro'), p_sello_camion: g('gs-sello-cam'), p_sello_carro: g('gs-sello-car'),
+    p_petroleo: up('gs-petroleo'), p_carro: gsVal('gs-carro'), p_sello_camion: g('gs-sello-cam'), p_sello_carro: g('gs-sello-car'),
     p_candados: ['gs-cand1', 'gs-cand2', 'gs-cand3', 'gs-cand4'].map(g).filter(Boolean) });
   btn.disabled = false;
   if (error) { toast(error.message, 'error'); return; }

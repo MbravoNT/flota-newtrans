@@ -3000,6 +3000,7 @@ const normPat = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const patExport = t => { const n = normPat(t); return n.length === 6 ? n.slice(0, 4) + '-' + n.slice(4) : (t || ''); };
 const GS_BADGE = { 'Aplicado': 'badge-green', 'Por revisar': 'badge-orange', 'Corregido': 'badge-blue', 'Sin aplicar': 'badge-muted', 'Sin lectura': 'badge-muted' };
 const esAdminGestor = () => ['Administrador', 'Gestor'].includes(currentPerfil?.rol);
+const gsEnAlcance = v => ['SANTIAGO', 'OPERACIONES'].includes((v.ciudad || '').toUpperCase()) && v.estado !== 'Inactivo';
 const gsVeh = t => { const n = normPat(t); return n ? allVehiculos.find(v => normPat(v.patente) === n) : null; };
 
 function initGuardia() {
@@ -3061,7 +3062,7 @@ function openGuardiaSalida() {
     .forEach(f => document.getElementById('gs-' + f).value = '');
   document.getElementById('gs-fecha').value = hoyISO();
   document.getElementById('gs-hora').value = new Date().toTimeString().slice(0, 5);
-  document.getElementById('dl-gs-patentes').innerHTML = allVehiculos.filter(v => v.estado !== 'Inactivo')
+  document.getElementById('dl-gs-patentes').innerHTML = allVehiculos.filter(gsEnAlcance)
     .map(v => `<option value="${escHtml(normPat(v.patente))}" label="${escHtml(v.patente + ' · ' + (v.tipo || '') + ' · ' + (v.ciudad || ''))}"></option>`).join('');
   document.getElementById('dl-gs-carros').innerHTML = (allRamplas || [])
     .map(r => `<option value="${escHtml(normPat(r.patente))}" label="${escHtml(r.patente)}"></option>`).join('');
@@ -3076,12 +3077,13 @@ function gsInfo() {
   const v = gsVeh(document.getElementById('gs-patente').value);
   const pat = document.getElementById('gs-patente').value.trim();
   const km = document.getElementById('gs-odo').value;
-  document.getElementById('gs-odo-label').textContent = v ? 'Odómetro *' : 'Odómetro';
-  document.getElementById('gs-pat-info').textContent = v
+  const aplica = v && (esAdminGestor() || gsEnAlcance(v));
+  document.getElementById('gs-odo-label').textContent = aplica ? 'Odómetro *' : 'Odómetro';
+  document.getElementById('gs-pat-info').textContent = aplica
     ? [v.patente, v.tipo, v.marca, v.modelo, v.ciudad].filter(Boolean).join(' · ') + ' · Km registrado: ' + fmtKm(v.odometro)
-    : (pat ? 'Patente fuera de la flota: se registra la salida sin actualizar odómetro.' : '');
+    : (pat ? 'Patente fuera de Santiago y Operaciones: se registra la salida sin actualizar odómetro.' : '');
   let msg = '';
-  if (v && km !== '') {
+  if (aplica && km !== '') {
     msg = Number(km) < (v.odometro || 0)
       ? `⚠ Menor al registrado (${fmtKm(v.odometro)}): la salida se guarda como "Por revisar" y el odómetro del vehículo no cambia.`
       : 'Se actualizará el odómetro del vehículo.';
@@ -3094,7 +3096,7 @@ async function saveGuardiaSalida() {
   const g = id => document.getElementById(id).value.trim();
   const v = gsVeh(g('gs-patente'));
   if (!g('gs-fecha') || !g('gs-patente')) { toast('Ingresa fecha y patente', 'error'); return; }
-  if (v && g('gs-odo') === '') { toast('Ingresa el odómetro del tablero', 'error'); return; }
+  if (v && (esAdminGestor() || gsEnAlcance(v)) && g('gs-odo') === '') { toast('Ingresa el odómetro del tablero', 'error'); return; }
   const up = id => g(id).toUpperCase();
   const btn = document.getElementById('gs-btn'); btn.disabled = true;
   const { data, error } = await sb.rpc('guardia_registrar_salida', {

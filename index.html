@@ -497,6 +497,7 @@
   <button class="nav-btn" id="nav-guardia" style="display:none" onclick="showTab('guardia');initGuardia()">🛡️ Guardia</button>
   <button class="nav-btn" id="nav-taller" onclick="showTab('taller')">🔩 Taller</button>
   <button class="nav-btn" onclick="showTab('documentos')">📄 Documentos</button>
+  <button class="nav-btn" onclick="showTab('inactivos')">🚫 Inactivos</button>
   <button class="nav-btn" id="nav-bitacora" onclick="showTab('bitacora')">🕒 Bitácora</button>
 </nav>
 
@@ -545,7 +546,6 @@
         <option>Operativo</option>
         <option>En mantención</option>
         <option>Bloqueado</option>
-        <option>Inactivo</option>
       </select>
       <select class="filter-sel" id="filter-ciudad-veh" onchange="filterVehiculos()">
         <option value="">Todas las ciudades</option>
@@ -572,6 +572,22 @@
         <tbody id="tbody-vehiculos">
           <tr><td colspan="8" class="empty-state"><span class="loader"></span></td></tr>
         </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ═══════════════ TAB: INACTIVOS ═══════════════ -->
+  <div id="tab-inactivos" class="tab">
+    <div class="page-title">
+      Vehículos inactivos
+      <span class="sub">Fuera de operación: no aparecen en Vehículos, Mantención, Ciudades ni Climatización. Para reactivar, edita el vehículo y cambia su estado.</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Patente</th><th>Tipo</th><th>Marca / Modelo</th><th>Año</th><th>Ciudad</th><th>Odómetro</th><th>Estado</th><th>Acciones</th></tr>
+        </thead>
+        <tbody id="tbody-inactivos"></tbody>
       </table>
     </div>
   </div>
@@ -2073,13 +2089,10 @@ async function loadVehiculos() {
   }
 }
 
-function renderVehiculos(list) {
-  const tbody = document.getElementById('tbody-vehiculos');
-  if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Sin vehículos registrados</td></tr>';
-    return;
-  }
-  tbody.innerHTML = list.map(v => `
+const esInactivo = v => v.estado === 'Inactivo' || !v.estado;
+
+function filaVeh(v) {
+  return `
     <tr>
       <td><strong>${v.patente}</strong></td>
       <td>${v.tipo || '—'}</td>
@@ -2092,8 +2105,22 @@ function renderVehiculos(list) {
         <button class="btn btn-sm" onclick="editVehiculo(${v.id})">✏️</button>
         ${currentPerfil?.rol === 'Operador' ? '' : `<button class="btn btn-danger" onclick="deleteVehiculo(${v.id},'${v.patente}')">✕</button>`}
       </td>
-    </tr>
-  `).join('');
+    </tr>`;
+}
+
+// Vehículos: solo operativos / en mantención / bloqueados. Los inactivos van a su pestaña.
+function renderVehiculos(list) {
+  const tbody = document.getElementById('tbody-vehiculos');
+  list = list.filter(v => !esInactivo(v));
+  tbody.innerHTML = list.length ? list.map(filaVeh).join('')
+    : '<tr><td colspan="8" class="empty-state">Sin vehículos registrados</td></tr>';
+  renderInactivos();
+}
+
+function renderInactivos() {
+  const ina = climaVisibles().filter(esInactivo);
+  document.getElementById('tbody-inactivos').innerHTML = ina.length ? ina.map(filaVeh).join('')
+    : '<tr><td colspan="8" class="empty-state">Sin vehículos inactivos</td></tr>';
 }
 
 function filterVehiculos() {
@@ -2114,7 +2141,7 @@ function updateStats() {
   const lista = (currentPerfil?.rol === 'Operador')
     ? allVehiculos.filter(v => v.ciudad === currentPerfil.ciudad)
     : allVehiculos;
-  document.getElementById('s-total').textContent   = lista.length;
+  document.getElementById('s-total').textContent   = lista.filter(v => !esInactivo(v)).length;
   document.getElementById('s-activos').textContent = lista.filter(v => v.estado === 'Operativo').length;
   document.getElementById('s-mant').textContent    = lista.filter(v => v.estado === 'En mantención' || v.estado === 'Bloqueado').length;
   document.getElementById('s-inact').textContent   = lista.filter(v => v.estado === 'Inactivo' || !v.estado).length;
@@ -2406,7 +2433,7 @@ async function renderCiudades() {
 
   allVehiculos.forEach(v => {
     const k = v.ciudad;
-    if (!k) return;
+    if (!k || esInactivo(v)) return;
     countMap[k] = (countMap[k] || 0) + 1;
     if (v.estado === 'Operativo')     operMap[k] = (operMap[k] || 0) + 1;
     if (v.estado === 'En mantención' || v.estado === 'Bloqueado') mantMap[k] = (mantMap[k] || 0) + 1;
@@ -2538,18 +2565,20 @@ function climaEstadoDe(v) {
   return '__nr';
 }
 
+// Todos los vehículos que ve el usuario (Operador: solo su ciudad), inactivos incluidos
 function climaVisibles() {
   return currentPerfil?.rol === 'Operador'
     ? allVehiculos.filter(v => v.ciudad === currentPerfil.ciudad)
     : allVehiculos;
 }
+const climaActivos = () => climaVisibles().filter(v => !esInactivo(v));
 
 function escHtml(t) {
   return String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 function renderClima() {
-  const lista = climaVisibles();
+  const lista = climaActivos();
   const cuenta = f => lista.filter(f).length;
   document.getElementById('cl-s-con').textContent   = cuenta(v => v.clima_equipo === 'Con equipo');
   document.getElementById('cl-s-op').textContent    = cuenta(v => climaEstadoDe(v) === 'Operativo');
@@ -2570,7 +2599,7 @@ function climaFiltradas() {
   const q      = document.getElementById('clima-q').value.trim().toUpperCase();
   const ciudad = document.getElementById('clima-f-ciudad').value;
   const estado = document.getElementById('clima-f-estado').value;
-  return climaVisibles().filter(v =>
+  return climaActivos().filter(v =>
     (!q      || (v.patente || '').includes(q)) &&
     (!ciudad || v.ciudad === ciudad) &&
     (!estado || climaEstadoDe(v) === estado)

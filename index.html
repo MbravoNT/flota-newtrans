@@ -865,6 +865,7 @@
       <div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
         <div class="stat-card"><div class="stat-label">Salidas en el período</div><div class="stat-value" id="gr-k-total">—</div></div>
         <div class="stat-card"><div class="stat-label">Sin llegada</div><div class="stat-value" id="gr-k-ruta" style="color:var(--orange)">—</div></div>
+        <div class="stat-card"><div class="stat-label">Odómetro por revisar</div><div class="stat-value" id="gr-k-rev" style="color:var(--orange)">—</div></div>
       </div>
       <div class="toolbar">
         <input class="search-input" id="gr-search" type="text" placeholder="Buscar patente, chofer, destino…" oninput="renderReparto()" />
@@ -885,7 +886,7 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Fecha</th><th>Origen</th><th>Patente</th><th>Chofer</th><th>Peoneta</th><th>Salida</th><th>Llegada</th><th>Destinos</th><th>Candado</th><th>Registró</th><th></th></tr></thead>
+          <thead><tr><th>Fecha</th><th>Origen</th><th>Patente</th><th>Chofer</th><th>Peoneta</th><th>Salida</th><th>Llegada</th><th>Km salida</th><th>Km llegada</th><th>Destinos</th><th>Candado</th><th>Registró</th><th></th></tr></thead>
           <tbody id="tbody-reparto"></tbody>
         </table>
       </div>
@@ -1533,7 +1534,7 @@
         <select id="gr-f-origen" onchange="grOrigen()"><option>Santiago</option><option>Aeropuerto</option></select></div>
       <div class="form-group"><label>Fecha *</label><input type="date" id="gr-f-fecha" /></div>
       <div class="form-group"><label>Patente *</label>
-        <input type="text" id="gr-f-patente" list="dl-gr-patentes" autocomplete="off" style="text-transform:uppercase" placeholder="RFJX-85" />
+        <input type="text" id="gr-f-patente" list="dl-gr-patentes" autocomplete="off" style="text-transform:uppercase" placeholder="RFJX-85" oninput="grInfo()" />
         <datalist id="dl-gr-patentes"></datalist></div>
       <div class="form-group"><label id="gr-l-chofer">Chofer</label>
         <input type="text" id="gr-f-chofer" list="dl-gr-choferes" autocomplete="off" style="text-transform:uppercase" />
@@ -1542,10 +1543,16 @@
         <input type="text" id="gr-f-peoneta" list="dl-gr-peonetas" autocomplete="off" style="text-transform:uppercase" />
         <datalist id="dl-gr-peonetas"></datalist></div>
       <div class="form-group gr-sant"></div>
+      <div class="form-group full" id="gr-pat-info" style="font-size:12px;color:var(--muted)"></div>
       <div class="form-group"><label>Hora de salida</label><input type="time" id="gr-f-hsal" /></div>
+      <div class="form-group"><label id="gr-l-osal">Km del tablero al salir</label>
+        <input type="number" id="gr-f-osal" min="0" step="1" inputmode="numeric" oninput="grInfo()" /></div>
       <div class="form-group gr-sant"><label>Pallets que salen</label>
         <input type="text" id="gr-f-psal" style="text-transform:uppercase" placeholder="Ej.: 6   o   2+4C" /></div>
-      <div class="form-group"><label>Hora de llegada <span style="font-weight:400;color:var(--muted)">(vacía si aún no vuelve)</span></label><input type="time" id="gr-f-hent" /></div>
+      <div class="form-group"><label>Hora de llegada <span style="font-weight:400;color:var(--muted)">(vacía si aún no vuelve)</span></label><input type="time" id="gr-f-hent" oninput="grInfo()" /></div>
+      <div class="form-group"><label id="gr-l-oent">Km del tablero al llegar</label>
+        <input type="number" id="gr-f-oent" min="0" step="1" inputmode="numeric" oninput="grInfo()" /></div>
+      <div class="form-group full" id="gr-odo-info" style="font-size:12px;color:var(--muted)"></div>
       <div class="form-group gr-sant"><label>Pallets que vuelven</label>
         <input type="text" id="gr-f-pent" style="text-transform:uppercase" /></div>
       <div class="form-group full gr-sant"><label>Destinos</label>
@@ -3235,7 +3242,7 @@ async function saveGuardiaSalida() {
 function openGuardiaCorreccion(id) {
   const r = allSalidasG.find(x => x.id === id); if (!r) return;
   const v = gsVeh(r.patente);
-  gsCorrId = id;
+  gsCorrId = id; grCorr = null;
   document.getElementById('gsc-patente').textContent = r.patente;
   document.getElementById('gsc-info').textContent =
     `${fmtDate(r.fecha)} ${(r.hora || '').slice(0, 5)} · Digitado: ${fmtKm(r.odometro)} · Estado: ${r.odo_estado}` +
@@ -3250,13 +3257,16 @@ async function saveGuardiaCorreccion() {
   const motivo = document.getElementById('gsc-motivo').value.trim();
   if (isNaN(km) || !motivo) { toast('Indica el odómetro correcto y el motivo', 'error'); return; }
   const btn = document.getElementById('gsc-btn'); btn.disabled = true;
-  const { data, error } = await sb.rpc('guardia_resolver_odometro', { p_id: gsCorrId, p_km: km, p_motivo: motivo });
+  const rep = grCorr;
+  const { data, error } = rep
+    ? await sb.rpc('guardia_resolver_odometro_reparto', { p_id: rep.id, p_cual: rep.cual, p_km: km, p_motivo: motivo })
+    : await sb.rpc('guardia_resolver_odometro', { p_id: gsCorrId, p_km: km, p_motivo: motivo });
   btn.disabled = false;
   if (error) { toast(error.message, 'error'); return; }
   closeModal('modal-gs-corr');
   toast(data ? '✓ Odómetro corregido y actualizado en el vehículo'
              : 'Registro corregido · el vehículo ya tiene una lectura posterior y no se modificó', data ? 'success' : 'error');
-  await loadGuardiaSalidas();
+  if (rep) await loadReparto(); else await loadGuardiaSalidas();
   await loadVehiculos();
 }
 
@@ -3283,7 +3293,7 @@ async function exportarGuardiaSalidasExcel() {
 }
 
 // ─── Guardia · Santiago y Aeropuerto (salidas y llegadas de reparto local) ───
-let allReparto = [], grInit = false, grEditId = null;
+let allReparto = [], grInit = false, grEditId = null, grCorr = null;
 function gsVista(v) {
   document.getElementById('gs-vista-salida').style.display = v === 'salida' ? '' : 'none';
   document.getElementById('gs-vista-reparto').style.display = v === 'reparto' ? '' : 'none';
@@ -3319,7 +3329,16 @@ const hh = t => (t || '').slice(0, 5);
 function renderReparto() {
   document.getElementById('gr-k-total').textContent = allReparto.length;
   document.getElementById('gr-k-ruta').textContent = allReparto.filter(r => !r.hora_llegada).length;
+  document.getElementById('gr-k-rev').textContent = allReparto.filter(r => r.odo_salida_estado === 'Por revisar' || r.odo_llegada_estado === 'Por revisar').length;
   const borra = esAdminGestor();
+  const kmCel = (r, cual) => {
+    const km = r['odo_' + cual], est = r['odo_' + cual + '_estado'];
+    if (km == null) return '—';
+    const tip = [r.odo_motivo && est === 'Corregido' && 'Motivo: ' + r.odo_motivo, r.odo_resuelto_por && est === 'Corregido' && 'Por: ' + r.odo_resuelto_por,
+      r.odo_anterior != null && 'Km previo del vehículo: ' + Number(r.odo_anterior).toLocaleString('es-CL')].filter(Boolean).join(' · ');
+    return `${escHtml(fmtKm(km))}<div><span class="badge ${GS_BADGE[est] || 'badge-muted'}" title="${escHtml(tip)}">${escHtml(est)}</span>` +
+      (borra ? ` <button class="btn btn-ghost btn-sm" title="Corregir km" onclick="openRepartoCorreccion(${r.id}, '${cual}')">✏️</button>` : '') + '</div>';
+  };
   document.getElementById('tbody-reparto').innerHTML = grFiltradas().map(r => {
     const salida = [hh(r.hora_salida), r.pallets_salida && r.pallets_salida + ' pallets'].filter(Boolean).join(' · ');
     const llegada = r.hora_llegada
@@ -3330,6 +3349,7 @@ function renderReparto() {
       <td><span class="badge ${r.origen === 'Santiago' ? 'badge-blue' : 'badge-muted'}">${escHtml(r.origen)}</span></td>
       <td><strong>${escHtml(r.patente)}</strong></td><td>${escHtml(r.chofer || '')}</td><td>${escHtml(r.peoneta || '')}</td>
       <td>${escHtml(salida)}</td><td>${r.hora_llegada ? escHtml(llegada) : llegada}</td>
+      <td>${kmCel(r, 'salida')}</td><td>${kmCel(r, 'llegada')}</td>
       <td>${escHtml(r.destinos || '')}</td><td>${escHtml(r.candado || '')}</td>
       <td style="font-size:12px;color:var(--muted)">${escHtml(r.usuario || '')}</td>
       <td style="white-space:nowrap">
@@ -3337,7 +3357,7 @@ function renderReparto() {
         <button class="btn btn-sm" onclick="openReparto(${r.id})">✏️</button>
         ${borra ? `<button class="btn btn-danger" onclick="deleteReparto(${r.id})">✕</button>` : ''}
       </td></tr>`;
-  }).join('') || '<tr><td colspan="11" class="empty-state">Sin salidas en el período</td></tr>';
+  }).join('') || '<tr><td colspan="13" class="empty-state">Sin salidas en el período</td></tr>';
 }
 // Santiago: peoneta, pallets y destinos · Aeropuerto: código/candado
 function grOrigen() {
@@ -3353,6 +3373,7 @@ function openReparto(id, llegada) {
   set('patente', r?.patente); set('chofer', r?.chofer); set('peoneta', r?.peoneta);
   set('hsal', r ? hh(r.hora_salida) : new Date().toTimeString().slice(0, 5)); set('psal', r?.pallets_salida);
   set('hent', r ? hh(r.hora_llegada) : ''); set('pent', r?.pallets_llegada);
+  set('osal', r?.odo_salida); set('oent', r?.odo_llegada);
   set('dest', r?.destinos); set('cand', r?.candado);
   if (r && llegada && !r.hora_llegada) set('hent', new Date().toTimeString().slice(0, 5));
   document.getElementById('gr-title').textContent = !r ? '🏙️ Nueva salida' : llegada ? '🏁 Registrar llegada · ' + r.patente : '✏️ Editar · ' + r.patente;
@@ -3361,25 +3382,59 @@ function openReparto(id, llegada) {
   const lista = k => [...new Set(allReparto.map(x => x[k]).filter(Boolean))].map(c => `<option value="${escHtml(c)}"></option>`).join('');
   document.getElementById('dl-gr-choferes').innerHTML = lista('chofer');
   document.getElementById('dl-gr-peonetas').innerHTML = lista('peoneta');
-  grOrigen();
+  grOrigen(); grInfo();
   document.getElementById('modal-gr').classList.add('open');
+}
+// Muestra el vehículo detectado y avisa si un km nuevo es menor al registrado
+function grInfo() {
+  const v = gsVeh(document.getElementById('gr-f-patente').value), pat = document.getElementById('gr-f-patente').value.trim();
+  const aplica = !!v && (esAdminGestor() || gsEnAlcance(v));
+  const val = k => document.getElementById('gr-f-' + k).value.trim();
+  document.getElementById('gr-l-osal').textContent = aplica ? 'Km del tablero al salir *' : 'Km del tablero al salir';
+  document.getElementById('gr-l-oent').textContent = aplica && val('hent') ? 'Km del tablero al llegar *' : 'Km del tablero al llegar';
+  document.getElementById('gr-pat-info').textContent = aplica
+    ? [v.patente, v.tipo, v.marca, v.modelo, v.ciudad].filter(Boolean).join(' · ') + ' · Km registrado: ' + fmtKm(v.odometro)
+    : (pat ? 'Patente fuera de Santiago y Operaciones: se guarda sin actualizar el odómetro.' : '');
+  const rec = grEditId ? allReparto.find(x => x.id === grEditId) : null;
+  const nuevo = (k, col) => val(k) !== '' && (!rec || Number(val(k)) !== rec[col]);
+  const bajo = aplica && [['osal', 'odo_salida'], ['oent', 'odo_llegada']].some(([k, col]) => nuevo(k, col) && Number(val(k)) < (v.odometro || 0));
+  const el = document.getElementById('gr-odo-info');
+  el.textContent = bajo ? `⚠ Menor al registrado (${fmtKm(v.odometro)}): se guarda como "Por revisar" y el odómetro del vehículo no cambia.`
+    : (aplica && (nuevo('osal', 'odo_salida') || nuevo('oent', 'odo_llegada')) ? 'Se actualizará el odómetro del vehículo.' : '');
+  el.style.color = bajo ? 'var(--orange)' : 'var(--muted)';
 }
 async function saveReparto() {
   const g = k => document.getElementById('gr-f-' + k).value.trim(), up = k => g(k).toUpperCase();
   if (!g('fecha') || !g('patente')) { toast('Ingresa fecha y patente', 'error'); return; }
   const sant = g('origen') === 'Santiago', v = gsVeh(g('patente'));
-  const row = { origen: g('origen'), fecha: g('fecha'), patente: v ? v.patente : up('patente'), chofer: up('chofer') || null,
-    peoneta: sant ? up('peoneta') || null : null, hora_salida: g('hsal') || null, hora_llegada: g('hent') || null,
-    pallets_salida: sant ? up('psal') || null : null, pallets_llegada: sant ? up('pent') || null : null,
-    destinos: sant ? up('dest') || null : null, candado: sant ? null : up('cand') || null };
+  const aplica = !!v && (esAdminGestor() || gsEnAlcance(v));
+  if (aplica && g('osal') === '') { toast('Ingresa el km del tablero al salir', 'error'); return; }
+  if (aplica && g('hent') && g('oent') === '') { toast('Ingresa el km del tablero al llegar', 'error'); return; }
+  const km = k => g(k) === '' ? null : parseInt(g(k), 10);
   const btn = document.getElementById('gr-btn'); btn.disabled = true;
-  const { error } = grEditId
-    ? await sb.from('guardia_reparto').update(row).eq('id', grEditId)
-    : await sb.from('guardia_reparto').insert({ ...row, usuario: currentPerfil?.nombre || null });
+  const { data, error } = await sb.rpc('guardia_guardar_reparto', {
+    p_id: grEditId, p_origen: g('origen'), p_fecha: g('fecha'), p_patente: v ? v.patente : up('patente'), p_chofer: up('chofer'),
+    p_peoneta: sant ? up('peoneta') : null, p_hora_salida: g('hsal') || null, p_pallets_salida: sant ? up('psal') : null,
+    p_hora_llegada: g('hent') || null, p_pallets_llegada: sant ? up('pent') : null, p_destinos: sant ? up('dest') : null,
+    p_candado: sant ? null : up('cand'), p_odo_salida: km('osal'), p_odo_llegada: km('oent') });
   btn.disabled = false;
   if (error) { toast(error.message, 'error'); return; }
-  closeModal('modal-gr'); toast('✓ Guardado');
+  closeModal('modal-gr');
+  const rev = data?.salida === 'Por revisar' || data?.llegada === 'Por revisar';
+  toast(rev ? 'Guardado · odómetro menor al registrado: queda por revisar' : '✓ Guardado', rev ? 'error' : 'success');
   await loadReparto();
+  await loadVehiculos();
+}
+function openRepartoCorreccion(id, cual) {
+  const r = allReparto.find(x => x.id === id); if (!r) return;
+  const v = gsVeh(r.patente);
+  grCorr = { id, cual };
+  document.getElementById('gsc-patente').textContent = r.patente + ' · km al ' + (cual === 'salida' ? 'salir' : 'llegar');
+  document.getElementById('gsc-info').textContent =
+    `${fmtDate(r.fecha)} · Digitado: ${fmtKm(r['odo_' + cual])} · Estado: ${r['odo_' + cual + '_estado']}` + (v ? ` · Km actual del vehículo: ${fmtKm(v.odometro)}` : '');
+  document.getElementById('gsc-km').value = r['odo_' + cual] ?? '';
+  document.getElementById('gsc-motivo').value = '';
+  document.getElementById('modal-gs-corr').classList.add('open');
 }
 async function deleteReparto(id) {
   const r = allReparto.find(x => x.id === id); if (!r) return;
@@ -3397,21 +3452,21 @@ async function exportarRepartoExcel() {
     const wb = XLSX.utils.book_new();
     const sant = lista.filter(r => r.origen === 'Santiago'), aer = lista.filter(r => r.origen === 'Aeropuerto');
     if (sant.length) {
-      const aoa = [['FECHA', 'NOMBRE Y APELLIDO DEL CHOFER', 'NOMBRE Y APELLIDO DEL PEONETA', 'SALIDA', '', '', 'ENTRADA', '', 'DESTINOS'],
-                   ['', '', '', 'PATENTE', 'HORA', 'CANTIDAD DE PALES', 'HORA', 'CANTIDAD DE PALES', '']];
+      const aoa = [['FECHA', 'NOMBRE Y APELLIDO DEL CHOFER', 'NOMBRE Y APELLIDO DEL PEONETA', 'SALIDA', '', '', 'ENTRADA', '', 'DESTINOS', 'ODOMETRO', ''],
+                   ['', '', '', 'PATENTE', 'HORA', 'CANTIDAD DE PALES', 'HORA', 'CANTIDAD DE PALES', '', 'SALIDA', 'LLEGADA']];
       sant.forEach(r => aoa.push([fmtDate(r.fecha), r.chofer || '', r.peoneta || '', patExport(r.patente), hh(r.hora_salida),
-        r.pallets_salida || '', hh(r.hora_llegada), r.pallets_llegada || '', r.destinos || '']));
+        r.pallets_salida || '', hh(r.hora_llegada), r.pallets_llegada || '', r.destinos || '', r.odo_salida ?? '', r.odo_llegada ?? '']));
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 1, c: 0 } }, { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } }, { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
-        { s: { r: 0, c: 3 }, e: { r: 0, c: 5 } }, { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } }, { s: { r: 0, c: 8 }, e: { r: 1, c: 8 } }];
-      ws['!cols'] = [11, 26, 26, 11, 8, 12, 8, 12, 50].map(wch => ({ wch }));
+        { s: { r: 0, c: 3 }, e: { r: 0, c: 5 } }, { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } }, { s: { r: 0, c: 8 }, e: { r: 1, c: 8 } }, { s: { r: 0, c: 9 }, e: { r: 0, c: 10 } }];
+      ws['!cols'] = [11, 26, 26, 11, 8, 12, 8, 12, 50, 11, 11].map(wch => ({ wch }));
       XLSX.utils.book_append_sheet(wb, ws, 'SANTIAGO');
     }
     if (aer.length) {
-      const aoa = [['FECHA', 'HORA DE SALIDA', 'Patente', 'Conductor', 'HORA DE LLEGADA', 'COD/CANDADO']];
-      aer.forEach(r => aoa.push([fmtDate(r.fecha), hh(r.hora_salida), patExport(r.patente), r.chofer || '', hh(r.hora_llegada), r.candado || '']));
+      const aoa = [['FECHA', 'HORA DE SALIDA', 'Patente', 'Conductor', 'HORA DE LLEGADA', 'COD/CANDADO', 'ODOMETRO SALIDA', 'ODOMETRO LLEGADA']];
+      aer.forEach(r => aoa.push([fmtDate(r.fecha), hh(r.hora_salida), patExport(r.patente), r.chofer || '', hh(r.hora_llegada), r.candado || '', r.odo_salida ?? '', r.odo_llegada ?? '']));
       const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [11, 15, 11, 22, 17, 14].map(wch => ({ wch }));
+      ws['!cols'] = [11, 15, 11, 22, 17, 14, 17, 17].map(wch => ({ wch }));
       XLSX.utils.book_append_sheet(wb, ws, 'AEROPUERTO');
     }
     const d1 = document.getElementById('gr-desde').value, d2 = document.getElementById('gr-hasta').value;
